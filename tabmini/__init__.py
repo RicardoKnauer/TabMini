@@ -1,5 +1,4 @@
 from pathlib import Path
-from pydoc import doc
 from typing import Tuple, Literal
 
 import pandas as pd
@@ -48,7 +47,8 @@ def compare(
         methods: set[str] = estimators.get_available_methods(),
         device: str = "cpu",
         n_jobs: int = -1,
-        kwargs_per_classifier: dict[str, dict] = None
+        kwargs_per_classifier: dict[str, dict] = None,
+        estimator_base_path: Path | None = None
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Compare the performance of the estimator on the given dataset against all predefined estimators.
@@ -69,6 +69,11 @@ def compare(
         device: The device to be used. Default is "cpu".
         n_jobs: The number of jobs to be used. Default is -1. If -1, all CPUs are used.
         kwargs_per_classifier: The keyword arguments for each classifier.
+        estimator_base_path: Base path the baseline estimators are constructed with (the
+            location of their model checkpoints). Default: ``working_directory``. Point it
+            at a directory that outlives the run (e.g. a shared cache dir on a mounted
+            volume in the container runs) to make a valid checkpoint reusable by later
+            runs without re-downloading it.
 
     Returns:
         tuple[pd.DataFrame, pd.DataFrame]: A tuple containing:
@@ -90,6 +95,7 @@ def compare(
         device=device,
         n_jobs=n_jobs,
         kwargs_per_classifier=kwargs_per_classifier,
+        estimator_base_path=estimator_base_path,
     )
 
     def extract_from(results, index: Literal[0, 1]) -> dict[str, dict[str, float]]:

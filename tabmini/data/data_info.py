@@ -215,6 +215,7 @@ def is_excluded(name: str) -> bool:
                 return True
         elif e == name:
             return True
+    return False
 
 
 def is_not_excluded(name: str) -> bool:

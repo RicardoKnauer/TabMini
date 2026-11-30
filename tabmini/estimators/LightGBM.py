@@ -24,10 +24,6 @@ class LightGBM(BaseEstimator, ClassifierMixin):
         self.seed = seed
         self.kwargs = kwargs
 
-        # specify that this is a binary classifier
-        self.n_classes_ = 2
-        self.classes_ = [0, 1]
-
     def fit(self, X, y) -> 'LightGBM':
         """
 
@@ -55,8 +51,20 @@ class LightGBM(BaseEstimator, ClassifierMixin):
             feature_name=self.feature_names[1:],
         )
 
+        # The underlying model is built here (not in __init__) so that sklearn's
+        # cloning conventions hold: set_params()/GridSearchCV candidate values
+        # change self.kwargs and are applied to the model that actually gets fit.
+        #
+        # kwargs_per_classifier entries take precedence over the baseline defaults.
+        params = {
+            "objective": "binary",
+            "metric": "auc",
+            "seed": self.seed,
+        }
+        params.update(self.kwargs)
+
         self.model = lgb.train(
-            self.kwargs,
+            params,
             train_data,
             valid_sets=[train_data],
             valid_names=["train"],
@@ -64,7 +72,23 @@ class LightGBM(BaseEstimator, ClassifierMixin):
 
         self.is_fitted_ = True
 
+        # specify that this is a binary classifier
+        self.classes_ = np.asarray([0, 1])
+        self.n_classes_ = 2
+
         return self
+
+    def predict(self, X) -> np.ndarray:
+        check_is_fitted(self)
+        X = check_array(X, accept_sparse=True)
+
+        # Booster.predict returns the positive-class probability.
+        probability_positive_class = self.model.predict(X)
+
+        # if this contains a NaN, replace it with 0.5 (consistent with predict_proba)
+        probability_positive_class[np.isnan(probability_positive_class)] = 0.5
+
+        return (probability_positive_class >= 0.5).astype(int)
 
     def predict_proba(self, X) -> np.ndarray:
         """
@@ -84,15 +108,16 @@ class LightGBM(BaseEstimator, ClassifierMixin):
 
         X = check_array(X, accept_sparse=True)
 
+        # With the binary objective, Booster.predict returns the positive-class
+        # probability. Return it raw: per-batch rescaling (e.g. min-max) would make
+        # the output depend on the batch and distort log-loss-style scores.
         probability_positive_class = self.model.predict(X)
-        probability_positive_class_scaled = (probability_positive_class - probability_positive_class.min()) / (
-                probability_positive_class.max() - probability_positive_class.min() + 1e-10)
 
         # if this contains a NaN, replace it with 0.5
-        probability_positive_class_scaled[np.isnan(probability_positive_class_scaled)] = 0.5
+        probability_positive_class[np.isnan(probability_positive_class)] = 0.5
 
         # Create a 2D array with probabilities of both classes
-        return np.vstack([1 - probability_positive_class_scaled, probability_positive_class_scaled]).T
+        return np.vstack([1 - probability_positive_class, probability_positive_class]).T
 
     def decision_function(self, X):
         # Get the probabilities from predict_proba

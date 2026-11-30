@@ -1,15 +1,8 @@
-FROM mcr.microsoft.com/devcontainers/anaconda:0-3
+# Same pinned base and constraints as the main Dockerfile (see its header
+# comments): no apt (bullseye pool dead), no conda env clone (requirements
+# install into the base env, Python 3.11.4).
+FROM continuumio/miniconda3:23.5.2-0
 
-RUN apt-get update
-RUN apt-get install -y pkg-config build-essential libopenblas-dev julia
-
-RUN conda init &&\
-       conda update --name base conda &&\
-       conda create -n tabmini python=3.10.13 -y &&\
-       eval "$(conda shell.bash hook)" &&\
-       conda activate tabmini
-
-COPY requirements.txt .
-RUN pip install -r requirements.txt
-
-RUN conda run --name tabmini
+COPY requirements/requirements.txt /tmp/requirements.txt
+RUN /opt/conda/bin/python -m pip install --no-cache-dir -r /tmp/requirements.txt && \
+    conda clean -afy

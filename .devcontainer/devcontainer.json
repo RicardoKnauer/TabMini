@@ -1,11 +1,16 @@
-// For format details, see https://aka.ms/devcontainer.json. For config options, see the
-// README at: https://github.com/devcontainers/templates/tree/main/src/anaconda
+// For format details, see https://aka.ms/devcontainer.json. For config
+// options, see the README at: https://containers.dev/implementers/json_reference/
+// The image is built from the Dockerfile in this folder (miniconda3-based).
 {
-	"name": "",
+	"name": "tabmini",
 	"build": {
 		"context": "..",
 		"dockerfile": "Dockerfile"
-	}
+	},
+	// All dependencies live in the base env (/opt/conda, Python 3.11.4), whose
+	// bin dir is already on PATH via the image's ENV — no conda activation
+	// step is needed in new terminals.
+	"postCreateCommand": "python --version && pip --version"
 	// Features to add to the dev container. More info: https://containers.dev/features.
 	// "features": {},
 	// Use 'forwardPorts' to make a list of ports inside the container available locally.

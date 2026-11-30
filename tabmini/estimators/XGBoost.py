@@ -23,20 +23,6 @@ class XGBoost(BaseEstimator, ClassifierMixin):
         self.device = device
         self.seed = seed
         self.kwargs = kwargs
-        
-        self.xgb = XGBClassifier(
-            n_estimators=2,
-            max_depth=2,
-            learning_rate=1,
-            objective='binary:logistic',
-            eval_metric='auc',
-            use_label_encoder=False,
-            random_state=self.seed,
-        )
-
-        # specify that this is a binary classifier
-        self.n_classes_ = 2
-        self.classes_ = [0, 1]
 
     def fit(self, X, y) -> 'XGBoost':
         """
@@ -59,20 +45,43 @@ class XGBoost(BaseEstimator, ClassifierMixin):
         self.feature_names = [f"f{i}" for i in range(X.shape[1])]
         self.feature_names.insert(0, "target")
 
+        # The underlying model is built here (not in __init__) so that sklearn's
+        # cloning conventions hold: set_params()/GridSearchCV candidate values
+        # change self.kwargs and are applied to the model that actually gets fit.
+        #
+        # kwargs_per_classifier entries take precedence over the baseline defaults.
+        xgb_params = {
+            "objective": "binary:logistic",
+            "eval_metric": "auc",
+            "random_state": self.seed,
+        }
+        xgb_params.update(self.kwargs)
+        self.xgb = XGBClassifier(**xgb_params)
+
         self.model = self.xgb.fit(X, y)
 
+        # specify that this is a binary classifier
+        self.classes_ = np.asarray([0, 1])
+        self.n_classes_ = 2
+
         return self
+
+    def predict(self, X) -> np.ndarray:
+        check_is_fitted(self)
+        X = check_array(X, accept_sparse=True)
+
+        return self.model.predict(X)
 
     def predict_proba(self, X):
         check_is_fitted(self)
         X = check_array(X, accept_sparse=True)
 
-        probability_positive_class = self.model.predict(X)
-        probability_positive_class_scaled = (probability_positive_class - probability_positive_class.min()) / (
-                probability_positive_class.max() - probability_positive_class.min() + 1e-10)
+        # Return the model's raw probabilities. Per-batch rescaling (e.g. min-max)
+        # would make the output depend on the batch and distort log-loss-style scores.
+        probability_positive_class = self.model.predict_proba(X)[:, 1]
 
         # Create a 2D array with probabilities of both classes
-        return np.vstack([1 - probability_positive_class_scaled, probability_positive_class_scaled]).T
+        return np.vstack([1 - probability_positive_class, probability_positive_class]).T
 
     def decision_function(self, X):
         # Get the probabilities from predict_proba

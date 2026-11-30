@@ -4,4 +4,14 @@ pmlb==1.0.1.post3
 
 scikit-learn==1.4.1.post1
 numpy==1.26.4
-pymfe==0.4.3
+pymfe==0.4.4
+
+# Transitive pins: see requirements.txt — the unpinned `jupyter` metapackage
+# (autoprognosis -> hyperimpute) triggers a 45+ minute pip backtracking storm
+# on a clean 3.11 env.
+jupyter==1.0.0
+jupyterlab>=4.0,<5
+notebook>=7.0,<8
+nbconvert>=7.0,<8
+nbclient>=0.9,<0.11
+nbformat>=5.9,<6

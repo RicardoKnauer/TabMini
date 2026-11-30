@@ -3,5 +3,9 @@ pmlb==1.0.1.post3
 
 scikit-learn==1.4.1.post1
 numpy==1.26.4
+# Pinned explicitly (hyperfast would otherwise let pip pick an unpinned,
+# moving torch): the containers are CPU-only, and this is the torch the
+# dev-environment validation uses (hyperfast 1.0.2 + torch 2.0.1).
+torch==2.0.1
 hyperfast==1.0.2
-pymfe==0.4.3
+pymfe==0.4.4

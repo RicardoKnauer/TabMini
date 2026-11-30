@@ -26,10 +26,6 @@ class AutoPrognosis(BaseEstimator, ClassifierMixin):
         self.seed = seed
         self.kwargs = kwargs
 
-        # specify that this is a binary classifier
-        self.n_classes_ = 2
-        self.classes_ = [0, 1]
-
         self.target_name = "target"
 
     def fit(self, X, y) -> 'AutoPrognosis':
@@ -57,22 +53,45 @@ class AutoPrognosis(BaseEstimator, ClassifierMixin):
             np.hstack((np.array(y)[:, np.newaxis], X)),
             columns=self.feature_names
         )
-        study = ClassifierStudy(
-            train_data,
-            target=self.target_name,
-            workspace=self.path,
-            score_threshold=0.3,
-            classifiers=self.classifier_names,
-            timeout=int(self.time_limit / len(self.classifier_names)),
-            random_state=self.seed,
-            **self.kwargs
-        )
+        # kwargs_per_classifier entries take precedence over the baseline defaults.
+        study_params = {
+            "target": self.target_name,
+            "workspace": self.path,
+            "score_threshold": 0.3,
+            "classifiers": self.classifier_names,
+            "timeout": int(self.time_limit / len(self.classifier_names)),
+            "random_state": self.seed,
+        }
+        study_params.update(self.kwargs)
+        study = ClassifierStudy(train_data, **study_params)
         self.study_ = study.fit()
+
+        # specify that this is a binary classifier
+        self.classes_ = np.asarray([0, 1])
+        self.n_classes_ = 2
 
         return self
 
     # NOTE: Predict function has to come first in this file - otherwise, when trying to calculate a score,
     # SKLearn will assume this is a regressor instead of a classifier.
+
+    def predict(self, X) -> np.ndarray:
+        """ A reference implementation of a predicting function.
+
+        Parameters
+        ----------
+        X : {array-like, sparse matrix}, shape (n_samples, n_features)
+            The training input samples.
+
+        Returns
+        -------
+        y : ndarray, shape (n_samples,)
+            The predicted class labels.
+        """
+        check_is_fitted(self, ['study_'])
+        X = check_array(X, accept_sparse=True)
+
+        return np.argmax(self.study_.predict_proba(X), axis=1)
 
     def predict_proba(self, X) -> np.ndarray:
         """ A reference implementation of a predicting function.
@@ -90,12 +109,12 @@ class AutoPrognosis(BaseEstimator, ClassifierMixin):
         X = check_array(X, accept_sparse=True)
         check_is_fitted(self, ['study_'])
 
+        # Return the model's raw probabilities. Per-batch rescaling (e.g. min-max)
+        # would make the output depend on the batch and distort log-loss-style scores.
         probability_positive_class = self.study_.predict_proba(X).iloc[:, 1]
-        probability_positive_class_scaled = (probability_positive_class - probability_positive_class.min()) / (
-                probability_positive_class.max() - probability_positive_class.min() + 1e-10)
 
         # Create a 2D array with probabilities of both classes
-        return np.vstack([1 - probability_positive_class_scaled, probability_positive_class_scaled]).T
+        return np.vstack([1 - probability_positive_class, probability_positive_class]).T
 
     def decision_function(self, X):
         # Get the probabilities from predict_proba

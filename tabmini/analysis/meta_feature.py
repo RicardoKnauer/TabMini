@@ -41,7 +41,9 @@ def _get_meta_features_of(dataset: TabminiDataset) -> pd.DataFrame:
     for _, (X, y) in dataset.items():
         mfe = MFE(groups="all", summary="all", num_cv_folds=3, random_state=42)
         X = np.array(X)
-        y = np.array(y)
+        # Not all PMLB targets are encoded as 0/1 (e.g. "hepatitis" uses 1/2), so binarize
+        # the target the same way the scorer does before using it.
+        y = (np.array(y) == np.array(y).max()).astype(int)
         ft = mfe.fit(X, y).extract(suppress_warnings=True)
 
         if column_names is None:
@@ -74,9 +76,10 @@ def _calculate_correlation_of_features(
         except KeyError:
             continue
 
+        diff_col = f"diff_{method}"
         diff = comparison_results[method] - comparison_results[method_to_compare]
-        results_meta_features_new[f"diff_{method}"] = diff
-        coeffs = results_meta_features_new.corr(correlation_method)[f"diff_{method}"]
+        results_meta_features_new[diff_col] = diff
+        coeffs = results_meta_features_new.corr(correlation_method)[diff_col]
 
         results[method] = {
             'method': method,
@@ -85,13 +88,25 @@ def _calculate_correlation_of_features(
             'EPV': coeffs['EPV']
         }
 
-        # largest correlation methods
-        largest = round(coeffs.abs().nlargest(11), 2)
-        # add the largest correlation methods to the results
-        for m, value in largest.items():
-            results[method][m] = value
+        # Rank the meta-features by |correlation| with the performance difference.
+        # The derived diff_* columns are excluded from the ranking: the
+        # self-correlation is a constant 1.0 and would always dominate the top
+        # (other methods' diffs would be present only if the frame carried more
+        # than one diff column). NaN correlations (e.g. constant meta-features)
+        # are dropped by nlargest naturally. The SIGNED correlation of each
+        # selected meta-feature is stored.
+        meta_feature_coeffs = coeffs[[not str(idx).startswith("diff_") for idx in coeffs.index]]
+        largest = meta_feature_coeffs.abs().nlargest(11)
+        for m in largest.index:
+            results[method][m] = coeffs[m]
 
     df = pd.DataFrame(results).T
-    df = df.replace("", "NaN")
+    # The transpose above turns every value column into object dtype (each row
+    # mixes the string method name with floats). Restore a numeric dtype so the
+    # correlations — including the real NaN values of constant meta-features —
+    # are plain floats.
+    for col in df.columns:
+        if col != "method":
+            df[col] = df[col].astype(float)
 
     return df
