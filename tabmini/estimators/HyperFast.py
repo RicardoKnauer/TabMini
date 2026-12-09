@@ -14,7 +14,7 @@ from tabmini.estimators._checkpoint import (
     verify_checkpoint,
 )
 
-# The HyperFast 1.0.2 library loads the checkpoint with torch.load(custom_path),
+# The HyperFast 1.1.1 library loads the checkpoint with torch.load(custom_path),
 # so custom_path must be a *file*, not a directory. The only published source
 # of the file is figshare (the library's own default).
 _HYPERFAST_CHECKPOINT_NAME = "hyperfast.ckpt"
@@ -27,13 +27,13 @@ _HYPERFAST_CHECKPOINT_SHA256 = (
 )
 
 
-class HyperFast(BaseEstimator, ClassifierMixin):
+class HyperFast(ClassifierMixin, BaseEstimator):
     """A scikit-learn compatible estimator that uses HyperFast to fit and predict data."""
     def __init__(
             self,
             path: Path,
             time_limit: int = 3600,
-            n_ensemble_configurations: int = 32,
+            n_ensemble_configurations: int | None = None,
             device: str = "cpu",
             seed: int = 0,
             kwargs: dict = {}
@@ -41,6 +41,9 @@ class HyperFast(BaseEstimator, ClassifierMixin):
         self.path = path
         self.time_limit = time_limit
         self.feature_names = []
+        # None (default): do not set n_ensemble — the library's own default
+        # ensemble size applies. A value is only forwarded when explicitly
+        # given (via the constructor or kwargs).
         self.n_ensemble_configurations = n_ensemble_configurations
         self.device = device
         self.seed = seed
@@ -142,8 +145,8 @@ class HyperFast(BaseEstimator, ClassifierMixin):
     def _prewarm_library_model(self, checkpoint: Path) -> None:
         """Pre-load the checkpoint into the library's model cache (CPU-only).
 
-        The pinned torch (2.0.x, forced by autogluon 1.0.0) deduplicates
-        shared-module parameters in ``named_parameters``, so the library's
+        The pinned torch (2.13.0) deduplicates shared-module parameters in
+        ``named_parameters``, so the library's
         own strict ``load_state_dict`` rejects the official figshare
         checkpoint's duplicated shared entries (25 stored keys vs 19
         deduplicated model keys) and constructing ``HyperFastClassifier``
@@ -249,13 +252,14 @@ class HyperFast(BaseEstimator, ClassifierMixin):
             # checkpoint *file*, not the model directory.
             "custom_path": str(checkpoint),
             "device": self.device,
-            "n_ensemble": self.n_ensemble_configurations,
             "optimization": None,
             # Forward the wrapper's seed; otherwise the library would silently
             # fall back to its own default (3) and runs would not be
             # reproducible across the benchmark.
             "seed": self.seed,
         }
+        if self.n_ensemble_configurations is not None:
+            hyperfast_params["n_ensemble"] = self.n_ensemble_configurations
         hyperfast_params.update(self.kwargs)
         self.predictor = HyperFastClassifier(**hyperfast_params)
         self.predictor = self.predictor.fit(X, y)

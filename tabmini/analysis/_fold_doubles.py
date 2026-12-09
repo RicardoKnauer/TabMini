@@ -13,7 +13,7 @@ import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 
 
-class CachingPrepEstimator(BaseEstimator, ClassifierMixin):
+class CachingPrepEstimator(ClassifierMixin, BaseEstimator):
     """Simulates a checkpoint-based method's preparation and training stages.
 
     ``prepare`` plays the model load: the first time it runs in a given
@@ -64,7 +64,7 @@ class CachingPrepEstimator(BaseEstimator, ClassifierMixin):
         return np.tile([0.5, 0.5], (len(X), 1))
 
 
-class CrashInFitEstimator(BaseEstimator, ClassifierMixin):
+class CrashInFitEstimator(ClassifierMixin, BaseEstimator):
     """Preparation succeeds, then training dies without reporting (a worker
     crash after ``ready``)."""
 

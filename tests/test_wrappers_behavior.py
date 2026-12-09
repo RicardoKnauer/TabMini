@@ -22,7 +22,7 @@ def _make_xy(n=100, p=6, seed=0):
     return X, y
 
 
-class ProbaOnlyRandomForest(BaseEstimator, ClassifierMixin):
+class ProbaOnlyRandomForest(ClassifierMixin, BaseEstimator):
     """A probability-only classifier backed by a RandomForest.
 
     Deliberately exposes NO ``predict``: it models frameworks whose only
@@ -51,7 +51,7 @@ class ProbaOnlyRandomForest(BaseEstimator, ClassifierMixin):
     # no predict() on purpose
 
 
-class PredictOnlyDummy(BaseEstimator, ClassifierMixin):
+class PredictOnlyDummy(ClassifierMixin, BaseEstimator):
     """Label-only estimator (predict, no predict_proba) — the mirror case."""
 
     def fit(self, X, y):
@@ -136,15 +136,14 @@ def test_compare_scores_proba_only_subject_with_roc_auc(tmp_path):
 # set_params / GridSearchCV candidates must change the fitted model
 # ---------------------------------------------------------------------------
 
-def test_xgboost_wrapper_default_fit_uses_baseline_defaults(tmp_path):
+def test_xgboost_wrapper_fit_uses_benchmark_objective(tmp_path):
     X, y = _make_xy()
     est = XGBoostWrapper(path=tmp_path, time_limit=60, seed=1).fit(X, y)
     params = est.model.get_params()
-    assert params["n_estimators"] == 2
-    assert params["max_depth"] == 2
-    assert params["learning_rate"] == 1
     assert params["objective"] == "binary:logistic"
+    assert params["eval_metric"] == "auc"
     assert params["random_state"] == 1
+    assert est.kwargs == {}
 
 
 def test_xgboost_wrapper_set_params_changes_fitted_model(tmp_path):

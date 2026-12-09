@@ -7,7 +7,7 @@ from sklearn.utils import check_X_y
 from sklearn.utils.validation import check_is_fitted, check_array
 
 
-class CatBoost(BaseEstimator, ClassifierMixin):
+class CatBoost(ClassifierMixin, BaseEstimator):
     """A scikit-learn compatible estimator that uses CatBoost to fit and predict data."""
 
     def __init__(

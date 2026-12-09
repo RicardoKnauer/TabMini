@@ -68,7 +68,7 @@ case "$sub" in
         limit="${@: -1}"
         if [ -n "$outdir" ] && [ "${DOCKER_STUB_MODE:-}" != "run_no_file" ]; then
             mkdir -p "$outdir"
-            { echo "PMLB dataset,Logistic Regression,framework"
+            { echo "PMLB dataset,linear,framework"
               echo "ds,0.5,0.9"; } > "$outdir/results_${limit}.csv"
         fi
         exit 0
@@ -115,6 +115,28 @@ run_script() {
     RUN_OUT="$(PATH="$stub:$PATH" DOCKER_CALL_LOG="$call_docker_log" \
         DOCKER_STUB_MODE="${STUB_MODE:-}" \
         bash "$repo_root/$script" "$@" 2>&1)"
+    RUN_RC=$?
+    LOG="$(cat "$call_docker_log" 2>/dev/null || true)"
+}
+
+# run_script_token <TABPFN_TOKEN-value|"> <script> <args...>
+# Like run_script, but TABPFN_TOKEN is controlled explicitly per invocation
+# (the suite's own environment must not leak into these assertions):
+# an empty value unsets it (env -u), a non-empty value exports it.
+run_script_token() {
+    local token="$1"; shift
+    local script="$1"; shift
+    if [ -z "$token" ]; then
+        RUN_OUT="$(env -u TABPFN_TOKEN \
+            PATH="$stub:$PATH" DOCKER_CALL_LOG="$call_docker_log" \
+            DOCKER_STUB_MODE="${STUB_MODE:-}" \
+            bash "$repo_root/$script" "$@" 2>&1)"
+    else
+        RUN_OUT="$(env TABPFN_TOKEN="$token" \
+            PATH="$stub:$PATH" DOCKER_CALL_LOG="$call_docker_log" \
+            DOCKER_STUB_MODE="${STUB_MODE:-}" \
+            bash "$repo_root/$script" "$@" 2>&1)"
+    fi
     RUN_RC=$?
     LOG="$(cat "$call_docker_log" 2>/dev/null || true)"
 }
@@ -209,7 +231,32 @@ run_script run_experiment.sh xgboost "fail dir run 2" 60
 assert_eq "shim propagates container run failure exit code" "$RUN_RC" "42"
 
 # ---------------------------------------------------------------------------
-# 5. Isolation: pre-existing project artifacts survive, including on early exit
+# 5. Hosted TabPFN token handling (TABPFN_TOKEN)
+# ---------------------------------------------------------------------------
+# Section 4 leaves STUB_MODE set (run_fail); the token groups assert
+# success, so reset it.
+STUB_MODE=""
+: > "$call_docker_log"
+run_script_token "" execute_tabmini.sh tabpfn "token dir" 60
+assert_eq "tabpfn without TABPFN_TOKEN exits 1" "$RUN_RC" "1"
+assert_contains "missing token: message names TABPFN_TOKEN" "$RUN_OUT" "TABPFN_TOKEN"
+assert_not_contains "missing token: docker build NOT invoked" "$LOG" "build"
+assert_not_contains "missing token: docker run NOT invoked" "$LOG" "run"
+
+: > "$call_docker_log"
+run_script_token "fake-secret-token-123" execute_tabmini.sh tabpfn "token dir ok" 60
+assert_eq "tabpfn with TABPFN_TOKEN exits 0" "$RUN_RC" "0"
+assert_contains "token is forwarded to docker run as an env var" "$LOG" "-e TABPFN_TOKEN"
+assert_not_contains "token value never appears in the docker call log" "$LOG" "fake-secret-token-123"
+assert_not_contains "token value not leaked in script output" "$RUN_OUT" "fake-secret-token-123"
+
+: > "$call_docker_log"
+run_script_token "fake-secret-token-123" execute_tabmini.sh xgboost "token dir other" 60
+assert_eq "xgboost run (token in env) still exits 0" "$RUN_RC" "0"
+assert_not_contains "no -e TABPFN_TOKEN flag for non-tabpfn frameworks" "$LOG" "TABPFN_TOKEN"
+
+# ---------------------------------------------------------------------------
+# 6. Isolation: pre-existing project artifacts survive, including on early exit
 # ---------------------------------------------------------------------------
 # Runs only in the outermost suite: the fake project below re-runs this
 # suite, and the nested run (marked with TABMINI_SCRIPTS_TEST_DEPTH=1)

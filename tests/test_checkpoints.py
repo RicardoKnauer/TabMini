@@ -275,20 +275,6 @@ def test_concurrent_downloads_share_cache_safely(http_server, tmp_path):
 # Framework stubs (used only when the real packages are not installed)
 # --------------------------------------------------------------------------
 
-class _FakeTabPNFClassifier:
-    def __init__(self, **params):
-        self.params = params
-
-    def fit(self, X, y):
-        return self
-
-    def predict_proba(self, X):
-        return np.tile([0.5, 0.5], (len(X), 1))
-
-    def predict(self, X):
-        return np.zeros(len(X), dtype=int)
-
-
 class _FakeHyperFastClassifier:
     _model_cache = {}
 
@@ -345,13 +331,6 @@ class _FakeHFModel:
 
 
 @pytest.fixture(scope="module")
-def tabpfn_mod():
-    with _stubbed_wrapper("tabpfn", "TabPFNClassifier", _FakeTabPNFClassifier,
-                          "tabmini.estimators.TabPFN") as mod:
-        yield mod
-
-
-@pytest.fixture(scope="module")
 def hyperfast_mod():
     with _stubbed_wrapper("hyperfast", "HyperFastClassifier", _FakeHyperFastClassifier,
                           "tabmini.estimators.HyperFast") as mod:
@@ -392,96 +371,6 @@ def _small_data():
     X = rs.rand(20, 3)
     y = (X[:, 0] > 0.5).astype(int)
     return X, y
-
-
-# --------------------------------------------------------------------------
-# TabPFN wrapper
-# --------------------------------------------------------------------------
-
-def test_tabpfn_checkpoint_path_layout(tabpfn_mod, tmp_path):
-    est = tabpfn_mod.TabPFN(path=tmp_path / "tabpfn")
-    assert est.checkpoint_path() == (
-        tmp_path / "tabpfn" / "models_diff"
-        / "prior_diff_real_checkpoint_n_0_epoch_42.cpkt"
-    )
-
-
-def test_tabpfn_prepare_reuses_existing_file(tabpfn_mod, tmp_path, monkeypatch):
-    est = tabpfn_mod.TabPFN(path=tmp_path / "tabpfn")
-    ckpt = est.checkpoint_path()
-    ckpt.parent.mkdir(parents=True)
-    ckpt.write_bytes(b"ckpt")
-    # Present the fake file as the trusted cache: the hash gate must be
-    # satisfied for the reuse (no network) branch to apply.
-    monkeypatch.setattr(tabpfn_mod, "_TABPFN_CHECKPOINT_SHA256",
-                        hashlib.sha256(b"ckpt").hexdigest())
-
-    def boom(*args, **kwargs):
-        raise AssertionError("network must not be touched when the file exists")
-
-    monkeypatch.setattr(tabpfn_mod, "download_checkpoint", boom)
-    assert est.prepare() == ckpt
-    assert ckpt.read_bytes() == b"ckpt"
-
-
-def test_tabpfn_fit_uses_prepared_checkpoint_and_seed(tabpfn_mod, tmp_path,
-                                                      monkeypatch):
-    est = tabpfn_mod.TabPFN(path=tmp_path / "tabpfn", seed=7)
-    ckpt = est.checkpoint_path()
-    ckpt.parent.mkdir(parents=True)
-    ckpt.write_bytes(b"ckpt")
-    monkeypatch.setattr(tabpfn_mod, "_TABPFN_CHECKPOINT_SHA256",
-                        hashlib.sha256(b"ckpt").hexdigest())
-    X, y = _small_data()
-    est.fit(X, y)
-    params = est.predictor.params
-    assert str(params["base_path"]) == str(tmp_path / "tabpfn")
-    assert params["seed"] == 7
-    # The file the library would look for (and download without a status
-    # check if missing) is in place, so the library's download branch is
-    # dead.
-    assert (Path(params["base_path"]) / "models_diff"
-            / "prior_diff_real_checkpoint_n_0_epoch_42.cpkt").is_file()
-
-
-def test_tabpfn_fit_without_checkpoint_preares_first(tabpfn_mod, tmp_path, monkeypatch):
-    est = tabpfn_mod.TabPFN(path=tmp_path / "tabpfn")
-    assert not est.checkpoint_path().exists()
-
-    calls = []
-
-    def fake_download(url, dest, **kwargs):
-        calls.append((url, dest))
-        dest = Path(dest)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(b"ckpt")
-        return dest
-
-    monkeypatch.setattr(tabpfn_mod, "download_checkpoint", fake_download)
-    X, y = _small_data()
-    est.fit(X, y)
-    assert len(calls) == 1
-    url, dest = calls[0]
-    assert "v1.0.0" in url  # the 0.1.11 pinned-tag URL, not the dead 0.1.10 one
-    assert Path(dest) == est.checkpoint_path()
-
-
-def test_tabpfn_prepare_recovers_corrupt_cache(tabpfn_mod, http_server, tmp_path,
-                                               monkeypatch):
-    """A corrupt cached checkpoint (hash mismatch) triggers exactly one
-    controlled re-download; the cache is replaced only by verified bytes."""
-    port, payload, _, state = http_server
-    est = tabpfn_mod.TabPFN(path=tmp_path / "tabpfn")
-    ckpt = est.checkpoint_path()
-    ckpt.parent.mkdir(parents=True)
-    ckpt.write_bytes(b"corrupt-cache-entry")
-    monkeypatch.setattr(tabpfn_mod, "_TABPFN_CHECKPOINT_SHA256",
-                        hashlib.sha256(payload).hexdigest())
-    monkeypatch.setattr(tabpfn_mod, "_TABPFN_CHECKPOINT_URL",
-                        f"http://127.0.0.1:{port}/ok.cpkt")
-    assert est.prepare() == ckpt
-    assert ckpt.read_bytes() == payload
-    assert state["requests"] == ["/ok.cpkt"]
 
 
 # --------------------------------------------------------------------------
@@ -692,7 +581,7 @@ def test_subject_prepare_failure_is_all_nan_with_diagnostics(scorer, tmp_path):
 # that reaches them (25 keys), while the installed model's
 # named_parameters() deduplicates them (19 keys), so the library's own
 # strict load_state_dict cannot load its own checkpoint on the pinned torch
-# (2.0.x). These tests pin the wrapper's replacement: a streaming file
+# (2.13.0). These tests pin the wrapper's replacement: a streaming file
 # loader and a shared-aware, duplicate-verifying, aliasing load.
 
 if torch is not None:

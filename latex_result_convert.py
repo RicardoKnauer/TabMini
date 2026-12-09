@@ -3,8 +3,8 @@ import pandas as pd
 # Read the CSV file
 df = pd.read_csv("workdir/your_results.csv")
 
-# Drop the Logistic Regression column
-df = df.drop(columns=["Logistic Regression"])
+# Drop the linear (subject) column
+df = df.drop(columns=["linear"])
 
 # Round the DataFrame to 2 decimal places
 df = df.round(2)

@@ -2,27 +2,24 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from autoprognosis.explorers.core.defaults import default_classifiers_names
 from autoprognosis.studies.classifiers import ClassifierStudy
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.utils.validation import check_X_y, check_array, check_is_fitted
 
 
-class AutoPrognosis(BaseEstimator, ClassifierMixin):
+class AutoPrognosis(ClassifierMixin, BaseEstimator):
     """A scikit-learn compatible estimator that uses AutoPrognosis to fit and predict data."""
 
     def __init__(
             self,
             path: Path,
             time_limit: int = 3600,
-            classifier_names: list[str] = default_classifiers_names,
             seed: int = 0,
             kwargs: dict = {}
     ):
         self.path = path
         self.feature_names = []
         self.time_limit = time_limit
-        self.classifier_names = classifier_names
         self.seed = seed
         self.kwargs = kwargs
 
@@ -58,8 +55,8 @@ class AutoPrognosis(BaseEstimator, ClassifierMixin):
             "target": self.target_name,
             "workspace": self.path,
             "score_threshold": 0.3,
-            "classifiers": self.classifier_names,
-            "timeout": int(self.time_limit / len(self.classifier_names)),
+            "num_study_iter": 1,
+            "timeout": int(self.time_limit / 8),
             "random_state": self.seed,
         }
         study_params.update(self.kwargs)

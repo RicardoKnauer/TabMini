@@ -30,6 +30,21 @@ if ! [[ "$time_limit" =~ ^[0-9]+$ ]] || [ "$time_limit" -le 0 ]; then
     exit 1
 fi
 
+# The tabpfn framework runs against the hosted TabPFN API: the container
+# needs a token. Require it here, before any docker work, so a missing
+# token fails fast with a clear message instead of every fold timing out
+# inside the container. The value is forwarded as an env var only and
+# never printed.
+if [ "$framework" = "tabpfn" ] && [ -z "${TABPFN_TOKEN:-}" ]; then
+    echo "ERROR: framework 'tabpfn' requires the TabPFN API token: set TABPFN_TOKEN (generate one at https://platform.priorlabs.ai/account/api-keys) and re-run." >&2
+    exit 1
+fi
+
+token_flags=()
+if [ "$framework" = "tabpfn" ]; then
+    token_flags=(-e TABPFN_TOKEN)
+fi
+
 # Resolve the output directory to an absolute host path before mounting:
 # docker -v with a relative path can resolve against the wrong context, and
 # only an absolute mount is unambiguous for the daemon (spaces are fine as
@@ -57,7 +72,9 @@ set +e
 # --init: tini as PID 1. The entrypoint is a bare python, which never
 # wait()s: orphaned grandchildren inside the container would stay zombies
 # that the scorer's process-group scan counts as occupied work.
-docker run --rm --init -u "${uid}:${gid}" -e HOME=/tmp -v "${output_dir}:/out_result" "tabmini_${framework}" "$framework" /out_result "$time_limit"
+docker run --rm --init -u "${uid}:${gid}" -e HOME=/tmp \
+  ${token_flags[@]+"${token_flags[@]}"} \
+  -v "${output_dir}:/out_result" "tabmini_${framework}" "$framework" /out_result "$time_limit"
 rc=$?
 set -e
 if [ "$rc" -ne 0 ]; then

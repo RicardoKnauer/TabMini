@@ -15,7 +15,7 @@ def _results_csv(tmp_path, framework, time_limit, datasets, subject_score=0.5):
     rows = [
         {
             DATASET_KEY: ds,
-            "Logistic Regression": subject_score,
+            "linear": subject_score,
             framework: 0.6 + i * 0.01,
         }
         for i, ds in enumerate(datasets)
@@ -36,7 +36,7 @@ def test_first_framework_creates_budget_file(tmp_path):
     exp = tmp_path / "exp"
     _results_csv(exp, "xgboost", 120, ["ds_a", "ds_b"])
     agg = update_results(exp / "xgboost", 120, "xgboost")
-    assert list(agg.columns) == [DATASET_KEY, "Logistic Regression", "xgboost"]
+    assert list(agg.columns) == [DATASET_KEY, "linear", "xgboost"]
     assert len(agg) == 2
 
 
@@ -47,7 +47,7 @@ def test_second_framework_adds_column_without_suffixes(tmp_path):
     update_results(exp / "xgboost", 120, "xgboost")
     agg = update_results(exp / "catboost", 120, "catboost")
     assert sorted(agg.columns) == sorted(
-        [DATASET_KEY, "Logistic Regression", "xgboost", "catboost"])
+        [DATASET_KEY, "linear", "xgboost", "catboost"])
     assert not any(c.endswith(("_x", "_y")) for c in agg.columns), agg.columns
     assert len(agg) == 2
 
@@ -64,13 +64,13 @@ def test_re_run_is_byte_identical_with_framework_column_before_subject(tmp_path)
     pd.DataFrame({
         DATASET_KEY: ["ds_a", "ds_b"],
         "xgboost": [0.7, 0.8],
-        "Logistic Regression": [0.6, 0.65],
+        "linear": [0.6, 0.65],
     }).to_csv(out / "results_120.csv", index=False)
 
     agg = update_results(out, 120, "xgboost")
     agg_file = _agg_path(exp, 120)
     first = agg_file.read_bytes()
-    assert list(agg.columns) == [DATASET_KEY, "xgboost", "Logistic Regression"]
+    assert list(agg.columns) == [DATASET_KEY, "xgboost", "linear"]
 
     # Same framework, same data: byte-identical re-aggregation.
     update_results(out, 120, "xgboost")
@@ -83,11 +83,11 @@ def test_re_run_is_byte_identical_with_framework_column_before_subject(tmp_path)
     pd.DataFrame({
         DATASET_KEY: ["ds_a", "ds_b"],
         "catboost": [0.75, 0.85],
-        "Logistic Regression": [0.6, 0.65],
+        "linear": [0.6, 0.65],
     }).to_csv(out2 / "results_120.csv", index=False)
     agg = update_results(out2, 120, "catboost")
     assert list(agg.columns) == [
-        DATASET_KEY, "xgboost", "Logistic Regression", "catboost"]
+        DATASET_KEY, "xgboost", "linear", "catboost"]
     second = agg_file.read_bytes()
     update_results(out2, 120, "catboost")
     assert agg_file.read_bytes() == second
@@ -116,8 +116,8 @@ def test_duplicate_dataset_rows_in_input_are_collapsed(tmp_path):
     out = exp / "xgboost"
     out.mkdir(parents=True)
     pd.DataFrame([
-        {DATASET_KEY: "ds_a", "Logistic Regression": 0.5, "xgboost": 0.6},
-        {DATASET_KEY: "ds_a", "Logistic Regression": 0.5, "xgboost": 0.6},
+        {DATASET_KEY: "ds_a", "linear": 0.5, "xgboost": 0.6},
+        {DATASET_KEY: "ds_a", "linear": 0.5, "xgboost": 0.6},
     ]).to_csv(out / "results_120.csv", index=False)
     agg = update_results(exp / "xgboost", 120, "xgboost")
     assert len(agg) == 1
@@ -149,7 +149,7 @@ def test_missing_required_input_column_raises(tmp_path):
     exp = tmp_path / "exp"
     out = exp / "xgboost"
     out.mkdir(parents=True)
-    pd.DataFrame({DATASET_KEY: ["ds_a"], "Logistic Regression": [0.5]}
+    pd.DataFrame({DATASET_KEY: ["ds_a"], "linear": [0.5]}
                  ).to_csv(out / "results_120.csv", index=False)
     with pytest.raises(ValueError, match="xgboost"):
         update_results(exp / "xgboost", 120, "xgboost")
@@ -191,7 +191,7 @@ class _FakeProcess:
         out.mkdir(parents=True, exist_ok=True)
         pd.DataFrame({
             DATASET_KEY: ["ds_a", "ds_b"],
-            "Logistic Regression": [0.5, 0.5],
+            "linear": [0.5, 0.5],
             self.env: [0.6, 0.7],
         }).to_csv(out / f"results_{self.time_limit}.csv", index=False)
         self.returncode = 0

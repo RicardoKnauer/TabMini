@@ -88,7 +88,7 @@ def fast_lr():
     return LogisticRegression(max_iter=200, random_state=0)
 
 
-class Boom(BaseEstimator, ClassifierMixin):
+class Boom(ClassifierMixin, BaseEstimator):
     def fit(self, X, y):
         raise ValueError("boom-test")
 
@@ -96,7 +96,7 @@ class Boom(BaseEstimator, ClassifierMixin):
         return np.tile([0.5, 0.5], (len(X), 1))
 
 
-class Sleeper(BaseEstimator, ClassifierMixin):
+class Sleeper(ClassifierMixin, BaseEstimator):
     def __init__(self, sleep_seconds=30.0):
         self.sleep_seconds = sleep_seconds
 
@@ -113,7 +113,7 @@ def _grandchild_sleep(marker: str, seconds: float):
     time.sleep(seconds)
 
 
-class MpSpawner(BaseEstimator, ClassifierMixin):
+class MpSpawner(ClassifierMixin, BaseEstimator):
     """Its fit spawns a non-daemon multiprocessing child, then hangs."""
 
     def __init__(self, marker, sleep_seconds=30.0, child_seconds=120.0):
@@ -132,7 +132,7 @@ class MpSpawner(BaseEstimator, ClassifierMixin):
         return np.tile([0.5, 0.5], (len(X), 1))
 
 
-class ShellSpawner(BaseEstimator, ClassifierMixin):
+class ShellSpawner(ClassifierMixin, BaseEstimator):
     """Its fit launches a long-running subprocess, then hangs."""
 
     def __init__(self, marker, sleep_seconds=30.0):
@@ -149,7 +149,7 @@ class ShellSpawner(BaseEstimator, ClassifierMixin):
         return np.tile([0.5, 0.5], (len(X), 1))
 
 
-class BigTuner(BaseEstimator, ClassifierMixin):
+class BigTuner(ClassifierMixin, BaseEstimator):
     """Completes fast but reports a large best_params_ (handoff stress)."""
 
     def fit(self, X, y):
@@ -161,7 +161,7 @@ class BigTuner(BaseEstimator, ClassifierMixin):
         return np.tile([0.5, 0.5], (len(X), 1))
 
 
-class FlagSleeper(BaseEstimator, ClassifierMixin):
+class FlagSleeper(ClassifierMixin, BaseEstimator):
     """First fit: deletes the flag and hangs (gets killed); later fits: fast."""
 
     def __init__(self, flag):
@@ -179,7 +179,7 @@ class FlagSleeper(BaseEstimator, ClassifierMixin):
         return np.tile([0.5, 0.5], (len(X), 1))
 
 
-class FakeTuner(BaseEstimator, ClassifierMixin):
+class FakeTuner(ClassifierMixin, BaseEstimator):
     """Stands in for a tuned estimator with tuple-valued best_params_."""
 
     def fit(self, X, y):
@@ -378,7 +378,7 @@ def _leader_with_shielded_child(marker, seconds=60.0):
     time.sleep(seconds)
 
 
-class ShieldedSpawner(BaseEstimator, ClassifierMixin):
+class ShieldedSpawner(ClassifierMixin, BaseEstimator):
     """fit spawns a SIGTERM-shielded child, then hangs (the timeout path)."""
 
     def __init__(self, marker, sleep_seconds=60.0):
@@ -395,7 +395,7 @@ class ShieldedSpawner(BaseEstimator, ClassifierMixin):
         return np.tile([0.5, 0.5], (len(X), 1))
 
 
-class ShieldedCrasher(BaseEstimator, ClassifierMixin):
+class ShieldedCrasher(ClassifierMixin, BaseEstimator):
     """fit spawns a SIGTERM-shielded child, then the worker crashes without
     writing any result (an unexpected worker exit)."""
 
@@ -864,6 +864,35 @@ def test_crash_after_ready_is_failed_not_hang(data, tmp_path, monkeypatch):
     assert elapsed < 15, "a crashed worker must be detected promptly"
 
 
+_FOLD_RUNNER_MARKER = "tabmini.analysis._fold_runner"
+
+
+def _find_fold_runner_pids() -> list:
+    """PIDs whose command line contains the fold-runner marker — i.e. what
+    ``pgrep -f tabmini.analysis._fold_runner`` would report. Falls back to
+    scanning /proc when the pgrep binary is not installed (minimal
+    containers), so the "no worker survives" check works everywhere."""
+    try:
+        check = subprocess.run(["pgrep", "-f", _FOLD_RUNNER_MARKER],
+                               capture_output=True, text=True)
+    except FileNotFoundError:  # no pgrep binary in this environment
+        pids = []
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit() or int(entry) == os.getpid():
+                continue
+            try:
+                with open(f"/proc/{entry}/cmdline", "rb") as fh:
+                    cmdline = fh.read().decode("utf-8", "replace")
+            except OSError:  # process gone or unreadable
+                continue
+            if _FOLD_RUNNER_MARKER in cmdline:
+                pids.append(int(entry))
+        return pids
+    if check.returncode != 0:
+        return []
+    return [int(line) for line in check.stdout.split() if line.strip().isdigit()]
+
+
 def test_hung_preparation_is_timeout_with_cleanup(data, tmp_path, monkeypatch):
     """A preparation phase that never finishes is bounded by its own budget:
     the tree is killed, a timeout (naming preparation) is recorded, and no
@@ -884,12 +913,10 @@ def test_hung_preparation_is_timeout_with_cleanup(data, tmp_path, monkeypatch):
     # No worker process may survive the kill.
     t_end = time.monotonic() + 5
     while time.monotonic() < t_end:
-        check = subprocess.run(["pgrep", "-f", "tabmini.analysis._fold_runner"],
-                               capture_output=True, text=True)
-        if check.returncode != 0:  # no matching process
+        if not _find_fold_runner_pids():  # no matching process
             break
         time.sleep(0.5)
-    assert check.returncode != 0, "a killed preparation worker survived"
+    assert not _find_fold_runner_pids(), "a killed preparation worker survived"
 
 
 # ---------------------------------------------------------------------------
@@ -1227,7 +1254,7 @@ class MainTransformer(BaseEstimator, TransformerMixin):
         return 2.0 * X
 
 
-class MainEstimator(BaseEstimator, ClassifierMixin):
+class MainEstimator(ClassifierMixin, BaseEstimator):
     """Lightweight custom estimator defined in this script's __main__."""
 
     def fit(self, X, y):
@@ -1330,7 +1357,7 @@ def test_windows_unserializable_estimator_fails_with_diagnostic(data, tmp_path,
     workdir = tmp_path / "w"
     workdir.mkdir()
 
-    class LockHolder(BaseEstimator, ClassifierMixin):
+    class LockHolder(ClassifierMixin, BaseEstimator):
         def __init__(self):
             self._lock = threading.Lock()
 

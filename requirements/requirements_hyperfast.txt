@@ -1,11 +1,12 @@
-pandas==2.1.4
+pandas==2.3.3
 pmlb==1.0.1.post3
 
-scikit-learn==1.4.1.post1
-numpy==1.26.4
+scikit-learn==1.6.1
+numpy==2.3.5
 # Pinned explicitly (hyperfast would otherwise let pip pick an unpinned,
-# moving torch): the containers are CPU-only, and this is the torch the
-# dev-environment validation uses (hyperfast 1.0.2 + torch 2.0.1).
-torch==2.0.1
-hyperfast==1.0.2
+# moving torch): the containers are CPU-only, and torch 2.13.0 is the newest
+# version inside autogluon 1.6.3's own torch range (<2.14,>=2.10), so the
+# autogluon and hyperfast images run the same torch.
+torch==2.13.0
+hyperfast==1.1.1
 pymfe==0.4.4

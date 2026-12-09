@@ -21,7 +21,7 @@ The module also holds the loading side of the stage:
 transient raw-byte buffers torch's own zip reader creates, and
 ``shared_aware_load_state_dict`` loads a state dict that stores the same
 (sub)module's parameters under several name paths — as the official HyperFast
-checkpoint does, which the pinned torch (2.0.x) cannot load with a strict
+checkpoint does, which the pinned torch (2.13.0) cannot load with a strict
 ``load_state_dict`` because it deduplicates shared-module parameters.
 """
 import contextlib
@@ -299,8 +299,8 @@ def load_torch_checkpoint(path) -> dict:
         unpickler = pickle.Unpickler(io.BytesIO(pkl))
         unpickler.persistent_load = persistent_load
         with warnings.catch_warnings():
-            # TypedStorage is deprecated in torch 2.0.x but is exactly what
-            # torch 2.0.x's own loader constructs, and the unpickling
+            # TypedStorage is deprecated in torch 2.13.0 but is exactly
+            # what its own loader constructs, and the unpickling
             # machinery (_rebuild_tensor) requires its interface.
             warnings.simplefilter("ignore", category=UserWarning)
             return unpickler.load()

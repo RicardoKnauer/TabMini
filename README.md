@@ -1,6 +1,6 @@
 # TabMini
 
-We introduce `TabMini`, the first tabular benchmark suite specifically for the low-data regime. Building on prior work ([Knauer et al., 2024](https://arxiv.org/abs/2409.01635)), `TabMini` includes additional curation steps to exclude datasets that are deprecated, derived from time series or images, outliers, ethically sensitive, or contain personally identifiable information. Our suite encompasses a diverse collection of [25 binary classification datasets](https://github.com/RicardoKnauer/TabMini/blob/master/tabmini/data/data_info.py) from 11 countries (predominantly the USA) and 9 domains (predominantly healthcare), and can be used to compare state-of-the-art machine learning methods, i.e., automated machine learning (AutoML) frameworks and off-the-shelf deep neural networks, against baselines such as logistic regression in the data-scarce setting.
+We introduce `TabMini`, a tabular benchmark suite specifically for the low-data regime. Building on prior work ([Knauer et al., 2024](https://arxiv.org/abs/2409.01635)), `TabMini` includes additional curation steps to exclude datasets that are deprecated, derived from time series or images, outliers, ethically sensitive, or contain personally identifiable information. Our suite encompasses a diverse collection of [25 binary classification datasets](https://github.com/RicardoKnauer/TabMini/blob/master/tabmini/data/data_info.py) from 11 countries (predominantly the USA) and 9 domains (predominantly healthcare), and can be used to compare tabular foundation models against automated machine learning (AutoML), gradient-boosted decision trees, and linear models in the data-scarce setting.
 
 ![Critical difference diagram comparing HyperFast, logistic regression, AutoPrognosis, AutoGluon, and TabPFN.](cdd.svg)
 
@@ -8,7 +8,9 @@ We introduce `TabMini`, the first tabular benchmark suite specifically for the l
 
 This project was developed using a devcontainer, which is defined in the `.devcontainer` folder.
 
-**Python 3.10 or 3.11** (x86_64) is required. Python 3.12 is not supported because `autogluon==1.0.0` (pinned) does not allow it.
+**Python 3.11** (x86_64) is required. Python 3.10 is no longer supported because the shared pins
+`numpy==2.3.5` and `scipy==1.17.1` require `>=3.11`; the pinned set is validated on Python 3.11
+(Python 3.12 is not targeted — see "Python versions" below).
 
 For development, `requirements/requirements.txt` contains the fully pinned dependency set; install it first, then the package:
 
@@ -17,10 +19,10 @@ pip install -r requirements/requirements.txt
 pip install .
 ```
 
-Note that the full set is large: it pulls `torch`, `tensorflow`, and the associated CUDA
-libraries (~10 GB installed). To run a single framework, install only its pinned subset,
-e.g. `pip install -r requirements/requirements_xgboost.txt` — the package imports each
-framework lazily, so an estimator is only required when it is actually selected.
+Note that the full set is large: it pulls `torch` and all the AutoML framework
+dependencies (several GB installed). To run a single framework, install only its pinned
+subset, e.g. `pip install -r requirements/requirements_xgboost.txt` — the package imports
+each framework lazily, so an estimator is only required when it is actually selected.
 
 The Docker builds (`Dockerfile`, used by `execute_tabmini.sh` / `orchestrate.py`) install
 exactly these per-framework subsets into a pinned Python 3.11 base image.
@@ -139,16 +141,41 @@ to stdout **and** stored in `score_diagnostics_{time_limit}s.csv` in the working
 outcome and skip: scope, method, fold, status, reason) — that CSV is the only place where reasons are kept.
 If any fold of a method on a dataset is `NaN`, the dataset-level score is `NaN` as well.
 
-**Model-preparation stage (checkpoint models).** Checkpoint-based methods (TabPFN, HyperFast) need a
-pretrained model before they can train. Their lifecycle is three separate stages: (1) package installation,
-(2) model download, (3) per-fold training. Stage 2 runs **once per method, in the parent process, before any
-fold starts**, so the download is never charged against a fold's time budget. The download validates the HTTP
-status of the response (a failed download can never be mistaken for a checkpoint) and writes atomically.
-Downloaded checkpoints are cached under the working directory —
-`{workdir}/tabpfn/models_diff/prior_diff_real_checkpoint_n_0_epoch_42.cpkt` (TabPFN 0.1.11) and
-`{workdir}/hyperfast/hyperfast.ckpt` (HyperFast) — and reused on later runs without network I/O.
-If preparation fails (network error, dead URL, non-writable directory), the method is scored `NaN` with a
-diagnostics row, and the benchmark continues with the remaining methods.
+**Model-preparation stage.** HyperFast is checkpoint-based and needs a pretrained model before it can
+train. Its lifecycle is three separate stages: (1) package installation, (2) model download, (3) per-fold
+training. Stage 2 runs **once per method, in the parent process, before any fold starts**, so the download
+is never charged against a fold's time budget. The download validates the HTTP status of the response (a
+failed download can never be mistaken for a checkpoint) and writes atomically. The checkpoint is cached
+under the output directory — `<output_dir>/workdir/cache/hyperfast/hyperfast.ckpt` (with the default
+output directory, `results/workdir/cache/hyperfast/hyperfast.ckpt`) — and reused on later runs without
+network I/O.
+
+If the automatic download does not work (e.g. restricted network access on a cluster), download the
+checkpoint manually from <https://figshare.com/ndownloader/files/43484094> — the same official source the
+wrapper downloads from — and move the file to `results/workdir/cache/hyperfast/hyperfast.ckpt` (or
+`<output_dir>/workdir/cache/hyperfast/hyperfast.ckpt` for a non-default output directory). A manually
+placed file is verified against the pinned sha256 of the official ~5 GB checkpoint and then reused with no
+network I/O; a file whose hash does not match is treated as corrupt and replaced by a re-download.
+
+TabPFN is a **hosted** baseline: there is no local checkpoint. Its preparation stage is the client's
+`init()` — an **authenticated preflight** that validates `TABPFN_TOKEN` against the Prior Labs server and
+checks API reachability (no benchmark data is uploaded and no quota is consumed), run **once per method, in
+the parent process, before any fold starts**; each fold worker then re-authenticates once in its own process
+(one cheap round-trip, no data). If the token is missing/invalid or the API is unreachable, TabPFN is
+scored `NaN` with a `prep` diagnostics row, and the benchmark continues with the remaining methods. The
+same applies to HyperFast: if its checkpoint download fails (network error, dead URL, non-writable
+directory), the method is scored `NaN` with a diagnostics row.
+
+**Hosted TabPFN — operational notes.**
+
+- TabPFN requires `TABPFN_TOKEN` (an environment variable; API keys are generated at
+  `https://platform.priorlabs.ai/account/api-keys`):
+  `TABPFN_TOKEN=... ./execute_tabmini.sh tabpfn <output_dir> <time_limit>`. `execute_tabmini.sh` refuses
+  to build or run the framework without it, before any docker step.
+- The model version is **pinned to v4** in the wrapper (`ModelVersion.V4`), overridable per run via
+  `kwargs_per_classifier["TabPFN"]["model_path"]`.
+- The TabPFN container needs outbound network access to the Prior Labs API domains, in addition to the
+  PyPI/pmlb/figshare access the other frameworks use.
 
 **Hyperparameters.** When the subject estimator exposes `best_params_` (e.g. when it is a `GridSearchCV`),
 the parameters of the best completed fold are saved per dataset as
@@ -158,9 +185,11 @@ the parameters of the best completed fold are saved per dataset as
 accepted for API compatibility). Inner parallelism within a fold is controlled by the estimator's own
 `n_jobs`-style parameters, e.g. via `kwargs_per_classifier`.
 
-**Python versions.** Exactly **3.10–3.11** (`python_requires>=3.10,<3.12`). Python 3.12 is not supported
-(`autogluon==1.0.0` requires `Python <3.12`). The Docker and devcontainer images pin Python 3.11.4
-(`continuumio/miniconda3:23.5.2-0`). Supported platforms: Linux x86_64 (primary) and Windows x86_64.
+**Python versions.** Exactly **3.11** (`python_requires>=3.11,<3.12`). Python 3.10 is dropped because the
+shared pins (`numpy==2.3.5`, `scipy==1.17.1`) require `>=3.11`; Python 3.12 is not targeted because the
+pinned set (including the newest 3.11-compatible XGBoost, 3.2.0) is validated on 3.11. The Docker and
+devcontainer images pin Python 3.11.4 (`continuumio/miniconda3:23.5.2-0`). Supported platforms: Linux x86_64
+(primary) and Windows x86_64.
 
 ## Usage - Standalone
 
@@ -206,7 +235,8 @@ all of it survives container removal (`--rm`):
   the only place where timeout/failure/skip reasons are stored, so every NaN
   in the results has an explanation here) and
   `best_params_{method}_{dataset}_{time_limit}s.csv` (the subject's tuned
-  hyperparameters per dataset);
+  hyperparameters per dataset, when the subject exposes `best_params_` — the
+  default `example.py` subject is untuned, so no such file is written);
 - `<output_dir>/workdir/cache/` — a model-checkpoint cache shared across runs:
   a valid checkpoint (verified by its pinned sha256) is reused by later runs
   with no network I/O, so re-running the same framework against the same

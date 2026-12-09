@@ -141,9 +141,10 @@ def get_estimators_with(
     Instantiate the registered estimators.
 
     If ``methods`` is given, only the estimators whose name is contained in ``methods`` are
-    imported and instantiated. This matters because constructing an estimator can be
-    expensive (e.g. TabPFN and HyperFast download their models) and can fail if the
-    corresponding framework is not installed. Passing ``None`` instantiates all estimators.
+    imported and instantiated. This matters because importing or constructing an estimator
+    can be expensive (e.g. HyperFast's construction downloads its model, and TabPFN
+    performs an authenticated hosted-API preflight) and can fail if the corresponding
+    framework is not installed. Passing ``None`` instantiates all estimators.
     """
     if kwargs_per_classifier is None:
         kwargs_per_classifier = {}

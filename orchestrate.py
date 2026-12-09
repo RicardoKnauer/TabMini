@@ -10,7 +10,7 @@ def run_experiment_in_env(env_name, output_path, time_limit):
     return subprocess.Popen(['bash', 'run_experiment.sh', env_name, Path(output_path).as_posix(), str(time_limit)])
 
 
-def update_results(path, time_limit, framework, subject_column="Logistic Regression"):
+def update_results(path, time_limit, framework, subject_column="linear"):
     """Aggregate a framework's result file into the per-time-budget summary file.
 
     The per-time-budget file (``aggregated_results_{time_limit}.csv`` in the

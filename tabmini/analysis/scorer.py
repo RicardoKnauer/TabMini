@@ -812,12 +812,13 @@ atexit.register(_cleanup_active_folds)
 def _prepare_model(estimator, scope, label, diagnostics, dataset_name=""):
     """Run the estimator's model-preparation stage in the parent process.
 
-    Checkpoint-based methods (TabPFN, HyperFast) download their pretrained
-    model and (on POSIX) load it before they can fit. That is a *separate
-    stage* from training: it happens once per method here, in the parent,
-    before any CV fold starts, so neither the download nor the model load is
-    charged against a fold's time budget. Methods without a ``prepare``
-    attribute have nothing to prepare.
+    Checkpoint-based methods (HyperFast) download their pretrained model and
+    (on POSIX) load it before they can fit; TabPFN's preparation stage is an
+    authenticated hosted-API preflight (no local model, no download). That is
+    a *separate stage* from training: it happens once per method here, in the
+    parent, before any CV fold starts, so neither the download nor the model
+    load nor the preflight is charged against a fold's time budget. Methods
+    without a ``prepare`` attribute have nothing to prepare.
 
     ``place_on_device=False``: the parent never moves the model onto the
     training device — that would initialize CUDA in this process, and a later
@@ -936,9 +937,10 @@ def _get_train_and_test_score_per_estimator_on(
             results[method] = (np.nan, np.nan)
             continue
 
-        # Model-preparation stage (checkpoint download) in the parent, outside
-        # the per-fold budgets. On failure the method is scored NaN and the
-        # benchmark continues with the remaining methods.
+        # Model-preparation stage (checkpoint download/load, or the
+        # hosted-API preflight for TabPFN) in the parent, outside the per-fold
+        # budgets. On failure the method is scored NaN and the benchmark
+        # continues with the remaining methods.
         if not _prepare_model(estimator, "baseline", method, diagnostics, dataset_name):
             print(f"[{method}] model preparation failed; recording NaN (see diagnostics)")
             results[method] = (np.nan, np.nan)

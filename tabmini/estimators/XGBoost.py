@@ -7,7 +7,7 @@ from sklearn.utils.validation import check_is_fitted, check_array
 from xgboost import XGBClassifier
 
 
-class XGBoost(BaseEstimator, ClassifierMixin):
+class XGBoost(ClassifierMixin, BaseEstimator):
     """A scikit-learn compatible estimator that uses XGBoost to fit and predict data."""
 
     def __init__(

@@ -7,7 +7,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.utils.validation import check_X_y, check_array, check_is_fitted
 
 
-class AutoGluon(BaseEstimator, ClassifierMixin):
+class AutoGluon(ClassifierMixin, BaseEstimator):
     def __init__(
             self,
             path: Path,

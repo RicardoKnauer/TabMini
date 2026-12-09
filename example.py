@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import MinMaxScaler
 
@@ -12,26 +11,13 @@ from datetime import datetime
 import os
 
 # define pipeline
-method_name = "Logistic Regression"
-pipe = Pipeline(
+method_name = "linear"
+estimator = Pipeline(
     [
         ("scaling", MinMaxScaler()),
-        ("classify", LogisticRegression(random_state=42)),
+        ("classify", LogisticRegression(random_state=42, max_iter=10000, n_jobs=-1)),
     ]
 )
-
-# define hyperparameters
-REGULARIZATION_OPTIONS = ["l2"]
-LAMBDA_OPTIONS = [0.5, 0.01, 0.002, 0.0004]
-param_grid = [
-    {
-        "classify__penalty": REGULARIZATION_OPTIONS,
-        "classify__C": LAMBDA_OPTIONS,
-    }
-]
-
-# inner cross-validation for logistic regression
-estimator = GridSearchCV(pipe, param_grid=param_grid, cv=3, scoring="neg_log_loss", n_jobs=-1)
 
 # load dataset
 dataset: TabminiDataset = tabmini.load_dataset()
